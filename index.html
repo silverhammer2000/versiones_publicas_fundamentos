@@ -1,0 +1,978 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Generador de Versiones Públicas</title>
+  <!-- PDF.js: para dibujar cada hoja del PDF en pantalla y sacar el texto con sus coordenadas -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- jsQR: para revisar los píxeles de la hoja y ubicar códigos QR -->
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <!-- pdf-lib: para tomar el PDF original, dibujar los bloques negros y textos encima, y bajar el archivo final -->
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <style>
+    :root {
+      --vino: #7c1946;
+      --vino-oscuro: #5a1132;
+      --gris-fondo: #eef0f4;
+      --gris-borde: #d1d5db;
+      --texto: #1f2937;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      margin: 0;
+      background: var(--gris-fondo);
+      color: var(--texto);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    header {
+      background: var(--vino);
+      color: #fff;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+    }
+    header h1 { margin: 0; font-size: 17px; font-weight: 600; }
+
+    .estructura-principal { display: flex; flex: 1; overflow: hidden; }
+
+    .panel-pasos {
+      width: 340px;
+      background: #fff;
+      border-right: 1px solid var(--gris-borde);
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tarjeta-paso {
+      border: 1px solid #e5e7eb;
+      border-left: 4px solid var(--vino);
+      border-radius: 6px;
+      padding: 11px;
+      background: #fafafa;
+    }
+    .tarjeta-paso.deshabilitado {
+      opacity: 0.55;
+      pointer-events: none;
+      border-left-color: #9ca3af;
+    }
+    .titulo-paso {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--vino);
+      margin-bottom: 5px;
+    }
+    .numero-paso {
+      background: var(--vino);
+      color: #fff;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+    }
+    .descripcion-paso {
+      font-size: 12px;
+      color: #4b5563;
+      margin: 0 0 8px 0;
+      line-height: 1.4;
+    }
+
+    .boton-archivo {
+      display: block;
+      width: 100%;
+      padding: 8px;
+      background: #fff;
+      border: 2px dashed var(--vino);
+      border-radius: 6px;
+      text-align: center;
+      color: var(--vino);
+      font-weight: 600;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .boton-archivo:hover { background: #fdf2f7; }
+    input[type="file"] { display: none; }
+
+    button {
+      width: 100%;
+      padding: 8px 10px;
+      border: none;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .boton-vino { background: var(--vino); color: #fff; }
+    .boton-vino:hover { background: var(--vino-oscuro); }
+    .boton-oscuro { background: #374151; color: #fff; }
+    .boton-oscuro:hover { background: #1f2937; }
+    .boton-alerta { background: #b91c1c; color: #fff; }
+    .boton-alerta:hover { background: #991b1b; }
+    .boton-contorno { background: #fff; color: #374151; border: 1px solid #d1d5db; }
+    .boton-contorno:hover { background: #f3f4f6; }
+    .boton-verde { background: #047857; color: #fff; }
+    .boton-verde:hover { background: #065f46; }
+    .boton-verde:disabled { background: #9ca3af; cursor: not-allowed; }
+    .columnas-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+    .columnas-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+
+    .lista-hallazgos {
+      max-height: 130px;
+      overflow-y: auto;
+      border: 1px solid #e5e7eb;
+      background: #fff;
+      border-radius: 5px;
+      margin-top: 8px;
+      padding: 4px;
+      font-size: 11.5px;
+    }
+    .fila-hallazgo {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 6px;
+      border-bottom: 1px solid #f3f4f6;
+    }
+    .fila-hallazgo:last-child { border-bottom: none; }
+    .boton-quitar-fila {
+      width: auto;
+      padding: 2px 7px;
+      font-size: 11px;
+      background: #fee2e2;
+      color: #b91c1c;
+      border-radius: 4px;
+    }
+
+    .area-visor {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 14px;
+      overflow: auto;
+    }
+    .barra-paginas {
+      background: #fff;
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--gris-borde);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12.5px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .barra-paginas button { width: auto; padding: 5px 10px; font-size: 12px; }
+    .ayuda-rapida { color: #6b7280; font-size: 11.5px; }
+
+    .hoja-contenedor {
+      position: relative;
+      background: #fff;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.12);
+      min-width: 595px;
+      min-height: 842px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mensaje-sin-archivo {
+      text-align: center;
+      color: #9ca3af;
+      padding: 40px;
+    }
+    canvas { display: none; }
+
+    .recuadro-testado {
+      position: absolute;
+      background: #000;
+      color: #fff;
+      border: 1px dashed #fbbf24;
+      cursor: move;
+      resize: both;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 16px 2px 6px;
+      font-size: 10px;
+      font-weight: 700;
+      user-select: none;
+    }
+    .texto-eliminado {
+      outline: none;
+      cursor: text;
+      white-space: nowrap;
+      user-select: text;
+    }
+    .texto-eliminado:focus {
+      background: rgba(255,255,255,0.2);
+      padding: 0 4px;
+      border-radius: 2px;
+    }
+    .quitar-elemento {
+      position: absolute;
+      top: 1px;
+      right: 4px;
+      color: #f87171;
+      font-size: 11px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .cuadro-fundamento {
+      position: absolute;
+      background: #000;
+      color: #fff;
+      padding: 10px 14px 10px 10px;
+      font-size: 9.5px;
+      line-height: 1.35;
+      cursor: move;
+      width: 480px;
+      border: 1px solid #9ca3af;
+      resize: both;
+      overflow: auto;
+    }
+    .contenido-fundamento {
+      outline: none;
+      cursor: text;
+    }
+    .contenido-fundamento:focus {
+      background: rgba(255,255,255,0.08);
+    }
+    .cuadro-fundamento .quitar-elemento { top: 4px; right: 6px; font-size: 13px; }
+
+    .franja-cookies {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #111827;
+      color: #f9fafb;
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      font-size: 12.5px;
+      z-index: 90;
+      box-shadow: 0 -4px 12px rgba(0,0,0,0.25);
+    }
+    .franja-cookies a {
+      color: #93c5fd;
+      text-decoration: underline;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .franja-cookies button {
+      width: auto;
+      padding: 7px 16px;
+      white-space: nowrap;
+    }
+
+    .ventana-fondo {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.55);
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+    .ventana-caja {
+      background: #fff;
+      padding: 24px;
+      border-radius: 8px;
+      max-width: 480px;
+      width: 100%;
+      box-shadow: 0 12px 28px rgba(0,0,0,0.25);
+    }
+    .ventana-caja h3 { margin: 0 0 10px 0; color: var(--vino); font-size: 16px; }
+    .ventana-caja p { font-size: 13px; line-height: 1.5; color: #374151; margin: 0 0 14px 0; }
+    .ventana-caja a { color: var(--vino); font-weight: 600; text-decoration: underline; }
+    .casilla-responsabilidad {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      padding: 10px;
+      border-radius: 6px;
+      margin-bottom: 16px;
+      font-size: 12.5px;
+      color: #1f2937;
+      cursor: pointer;
+    }
+    .casilla-responsabilidad input { margin-top: 2px; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Generador de Versiones Públicas</h1>
+  </header>
+
+  <div class="estructura-principal">
+    <aside class="panel-pasos">
+      
+      <!-- Paso 1: Subir el PDF -->
+      <div class="tarjeta-paso">
+        <div class="titulo-paso"><span class="numero-paso">1</span> Sube el documento</div>
+        <p class="descripcion-paso">Selecciona el PDF que vas a trabajar para mostrarlo por hojas.</p>
+        <label class="boton-archivo" for="selectorArchivoPdf" id="etiquetaNombreArchivo">Seleccionar archivo PDF...</label>
+        <input type="file" id="selectorArchivoPdf" accept="application/pdf">
+      </div>
+
+      <!-- Paso 2: Cubrir datos personales y códigos QR -->
+      <div class="tarjeta-paso deshabilitado" id="bloquePaso2">
+        <div class="titulo-paso"><span class="numero-paso">2</span> Cubre los datos personales</div>
+        <p class="descripcion-paso">Busca datos como CURP, RFC, correos, teléfonos, direcciones web o códigos QR, o agrega recuadros donde haga falta.</p>
+        
+        <div class="columnas-2">
+          <button type="button" class="boton-vino" onclick="escanearDatosSensibles()">Buscar datos</button>
+          <button type="button" class="boton-oscuro" onclick="escanearCodigoQrHoja()">Buscar QR</button>
+        </div>
+        <button type="button" class="boton-oscuro" style="margin-bottom:8px;" onclick="crearRecuadroManual()">+ Agregar recuadro</button>
+
+        <div class="columnas-3">
+          <button type="button" class="boton-contorno" onclick="limpiarPorOrigen('detectado')">Quitar detectados</button>
+          <button type="button" class="boton-contorno" onclick="limpiarPorOrigen('manual')">Quitar manuales</button>
+          <button type="button" class="boton-alerta" onclick="limpiarTodosTestados()">Quitar todos</button>
+        </div>
+
+        <div class="lista-hallazgos" id="listaInventario" style="display:none;"></div>
+      </div>
+
+      <!-- Paso 3: Agregar cuadro de fundamentación -->
+      <div class="tarjeta-paso deshabilitado" id="bloquePaso3">
+        <div class="titulo-paso"><span class="numero-paso">3</span> Agrega la fundamentación</div>
+        <p class="descripcion-paso">Genera el cuadro con el listado de los eliminados de esta hoja y su fundamento legal.</p>
+        <div class="columnas-2" style="margin-bottom:0;">
+          <button type="button" class="boton-vino" onclick="insertarFundamento()">+ Cuadro legal</button>
+          <button type="button" class="boton-contorno" onclick="quitarFundamentosHoja()">Quitar cuadro</button>
+        </div>
+      </div>
+
+      <!-- Paso 4: Confirmar y descargar -->
+      <div class="tarjeta-paso deshabilitado" id="bloquePaso4">
+        <div class="titulo-paso"><span class="numero-paso">4</span> Descarga el resultado</div>
+        <p class="descripcion-paso">Acepta la confirmación de responsabilidad para descargar el PDF ya testado.</p>
+        <button type="button" class="boton-verde" onclick="abrirVentanaResponsabilidad()">Descargar PDF</button>
+      </div>
+
+    </aside>
+
+    <main class="area-visor">
+      <div class="barra-paginas" id="barraNavegacionPaginas" style="display:none;">
+        <button type="button" class="boton-oscuro" onclick="cambiarHoja(-1)">← Anterior</button>
+        <span>Hoja <strong id="textoPaginaActual">1</strong> de <strong id="textoTotalPaginas">1</strong></span>
+        <button type="button" class="boton-oscuro" onclick="cambiarHoja(1)">Siguiente →</button>
+        <span class="ayuda-rapida">| Haz clic sobre <strong>ELIMINADO 1</strong> o el fundamento si quieres editar el texto • Arrastra los cuadros para moverlos</span>
+      </div>
+
+      <div class="hoja-contenedor" id="contenedorHoja">
+        <div class="mensaje-sin-archivo" id="mensajeSinArchivo">
+          <strong>Aún no has cargado ningún documento</strong><br>
+          <small>Elige un archivo PDF en el Paso 1 para empezar</small>
+        </div>
+        <canvas id="lienzoPdf"></canvas>
+      </div>
+    </main>
+  </div>
+
+  <!-- Aviso de cookies -->
+  <div class="franja-cookies" id="franjaCookies">
+    <div>
+      Este sitio usa cookies técnicas necesarias para mantener activa tu sesión mientras trabajas el documento. Consulta el <a onclick="abrirVentanaPrivacidad()">Aviso de Privacidad</a>.
+    </div>
+    <button type="button" class="boton-vino" onclick="aceptarCookies()">Aceptar</button>
+  </div>
+
+  <!-- Ventana de ejemplo de Aviso de Privacidad -->
+  <div class="ventana-fondo" id="ventanaPrivacidad">
+    <div class="ventana-caja">
+      <h3>Aviso de Privacidad</h3>
+      <p>Este texto es únicamente de ejemplo sobre el uso y protección de tus datos dentro de la plataforma.</p>
+      <p>Para más información lee nuestro <a href="https://gobiernodelaciudad.pueblacapital.gob.mx/24-27/proteccion-de-datos-personales/conoce-nuestros-avisos-de-privacidad" target="_blank" rel="noopener noreferrer">Aviso de Privacidad</a>.</p>
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="button" class="boton-vino" style="width:auto;" onclick="cerrarVentanaPrivacidad()">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ventana de confirmación de responsabilidad -->
+  <div class="ventana-fondo" id="ventanaResponsabilidad">
+    <div class="ventana-caja">
+      <h3>Confirmación de Responsabilidad</h3>
+      <p>La persona usuaria es responsable de revisar que los datos testados y la fundamentación aplicada cumplan con la Ley de Transparencia y Acceso a la Información Pública del Estado de Puebla y los Lineamientos aplicables.</p>
+      
+      <label class="casilla-responsabilidad">
+        <input type="checkbox" id="casillaAceptoResponsabilidad" onchange="alternarBotonDescarga()">
+        <span>Confirmo que revisé el documento completo y acepto generar la versión pública bajo mi responsabilidad.</span>
+      </label>
+
+      <div style="display:flex; gap:10px; justify-content:flex-end;">
+        <button type="button" class="boton-oscuro" style="width:auto;" onclick="cerrarVentanaResponsabilidad()">Cancelar</button>
+        <button type="button" class="boton-verde" id="botonConfirmarDescarga" style="width:auto;" disabled onclick="generarPdfFinal()">Aceptar y Descargar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Ruta del worker que pide PDF.js para cargar el archivo sin trabar la página
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    let bytesPdfOriginal = null;
+    let documentoPdf = null;
+    let paginaActiva = null;
+    let vistaActiva = null;
+    let numPaginaActual = 1;
+    let totalHojas = 1;
+    let consecutivoEliminado = 0;
+
+    // Aquí guardo los recuadros y fundamentos de cada hoja para no perderlos al cambiar de página
+    const memoriaPorHoja = {};
+
+    const lienzo = document.getElementById('lienzoPdf');
+    const contexto = lienzo.getContext('2d');
+    const contenedor = document.getElementById('contenedorHoja');
+
+    // Aviso antes de salir o recargar si ya subí un PDF
+    window.addEventListener('beforeunload', (evento) => {
+      if (bytesPdfOriginal) {
+        evento.preventDefault();
+        evento.returnValue = 'Si recargas la página se perderán los cambios hechos en esta sesión.';
+      }
+    });
+
+    if (sessionStorage.getItem('cookies_vp_aceptadas') === '1') {
+      document.getElementById('franjaCookies').style.display = 'none';
+    }
+
+    function aceptarCookies() {
+      sessionStorage.setItem('cookies_vp_aceptadas', '1');
+      document.getElementById('franjaCookies').style.display = 'none';
+    }
+
+    function abrirVentanaPrivacidad() {
+      document.getElementById('ventanaPrivacidad').style.display = 'flex';
+    }
+
+    function cerrarVentanaPrivacidad() {
+      document.getElementById('ventanaPrivacidad').style.display = 'none';
+    }
+
+    // Reglas de búsqueda para ubicar datos personales y armar su descripción legal
+    const DATOS_A_BUSCAR = [
+      {
+        categoria: 'CURP',
+        grupo: 'identificativos',
+        descripcionLegal: 'Clave Única de Registro de Población (CURP)',
+        formato: /\b[A-Z]{4}\d{6}[HM][A-Z]{5}[0-9A-Z]\d\b/gi
+      },
+      {
+        categoria: 'RFC',
+        grupo: 'patrimoniales y fiscales',
+        descripcionLegal: 'Registro Federal de Contribuyentes (RFC)',
+        formato: /\b[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}\b/gi
+      },
+      {
+        categoria: 'CORREO ELECTRÓNICO',
+        grupo: 'electrónicos',
+        descripcionLegal: 'correo electrónico particular',
+        formato: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g
+      },
+      {
+        categoria: 'DIRECCIÓN WEB',
+        grupo: 'electrónicos',
+        descripcionLegal: 'dirección web',
+        formato: /\b(?:https?:\/\/|www\.)[^\s<>"{}|\\^`[\]]+/gi
+      },
+      {
+        categoria: 'TELÉFONO',
+        grupo: 'identificativos',
+        descripcionLegal: 'número telefónico particular',
+        formato: /\b(?:\+?52\s?)?(?:\(?\d{2,3}\)?[\s.-]?)?\d{3,4}[\s.-]?\d{4}\b/g
+      },
+      {
+        categoria: 'CUENTA / CLABE',
+        grupo: 'patrimoniales y fiscales',
+        descripcionLegal: 'número de cuenta bancaria / CLABE',
+        formato: /\b\d{16,18}\b/g
+      },
+      {
+        categoria: 'DOMICILIO / CP',
+        grupo: 'identificativos',
+        descripcionLegal: 'domicilio particular',
+        formato: /\b(?:C\.P\.?|CP)\s*\d{5}\b|(?:Calle|Av\.?|Avenida|Col\.?|Colonia|Fracc\.?|Blvd\.?)\s+[A-ZÁÉÍÓÚÑ0-9#.\-\s]{4,}/gi
+      },
+      {
+        categoria: 'CLAVE / FOLIO',
+        grupo: 'identificativos',
+        descripcionLegal: 'clave o folio de identificación oficial',
+        formato: /\b(?:Clave\s+de\s+Elector|OCR|NSS|IMSS|Pasaporte)\s*:?\s*[A-Z0-9\-]{6,}/gi
+      }
+    ];
+
+    // Cargo el PDF con PDF.js y activo los siguientes pasos
+    document.getElementById('selectorArchivoPdf').addEventListener('change', async (evento) => {
+      const archivo = evento.target.files[0];
+      if (!archivo) return;
+
+      document.getElementById('etiquetaNombreArchivo').textContent = archivo.name;
+      bytesPdfOriginal = await archivo.arrayBuffer();
+
+      // Le paso una copia a PDF.js para dejar intacto el original cuando lo exporte con pdf-lib
+      documentoPdf = await pdfjsLib.getDocument({ data: bytesPdfOriginal.slice(0) }).promise;
+      totalHojas = documentoPdf.numPages;
+      numPaginaActual = 1;
+      consecutivoEliminado = 0;
+      Object.keys(memoriaPorHoja).forEach(clave => delete memoriaPorHoja[clave]);
+
+      ['bloquePaso2', 'bloquePaso3', 'bloquePaso4'].forEach(idBloque => {
+        document.getElementById(idBloque).classList.remove('deshabilitado');
+      });
+      document.getElementById('mensajeSinArchivo').style.display = 'none';
+      lienzo.style.display = 'block';
+      document.getElementById('barraNavegacionPaginas').style.display = 'flex';
+      document.getElementById('textoTotalPaginas').textContent = totalHojas;
+
+      await pintarHoja(numPaginaActual);
+    });
+
+    // Dibujo la hoja que toque dentro del canvas usando PDF.js
+    async function pintarHoja(numero) {
+      respaldarHojaActual();
+      paginaActiva = await documentoPdf.getPage(numero);
+      vistaActiva = paginaActiva.getViewport({ scale: 1.35 });
+
+      lienzo.width = vistaActiva.width;
+      lienzo.height = vistaActiva.height;
+      contenedor.style.minWidth = vistaActiva.width + 'px';
+      contenedor.style.minHeight = vistaActiva.height + 'px';
+
+      await paginaActiva.render({ canvasContext: contexto, viewport: vistaActiva }).promise;
+      document.getElementById('textoPaginaActual').textContent = numero;
+      restaurarHoja(numero);
+    }
+
+    async function cambiarHoja(direccion) {
+      const destino = numPaginaActual + direccion;
+      if (destino < 1 || destino > totalHojas) return;
+      await pintarHoja(destino);
+      numPaginaActual = destino;
+    }
+
+    function respaldarHojaActual() {
+      if (!documentoPdf || !lienzo.width) return;
+      const elementos = [];
+
+      contenedor.querySelectorAll('.recuadro-testado').forEach(caja => {
+        const etiqueta = caja.querySelector('.texto-eliminado');
+        elementos.push({
+          clase: 'testado',
+          origen: caja.dataset.origen || 'manual',
+          categoria: caja.dataset.categoria || 'SELECCIÓN MANUAL',
+          grupo: caja.dataset.grupo || 'identificativos',
+          descripcionLegal: caja.dataset.descripcionLegal || 'selección manual',
+          x: caja.offsetLeft,
+          y: caja.offsetTop,
+          ancho: caja.offsetWidth,
+          alto: caja.offsetHeight,
+          leyenda: etiqueta ? etiqueta.innerText.trim() : ''
+        });
+      });
+
+      contenedor.querySelectorAll('.cuadro-fundamento').forEach(caja => {
+        const contenidoEl = caja.querySelector('.contenido-fundamento');
+        elementos.push({
+          clase: 'fundamento',
+          x: caja.offsetLeft,
+          y: caja.offsetTop,
+          ancho: caja.offsetWidth,
+          alto: caja.offsetHeight,
+          textoLimpio: contenidoEl ? contenidoEl.innerText.trim() : ''
+        });
+      });
+
+      memoriaPorHoja[numPaginaActual] = {
+        anchoLienzo: lienzo.width,
+        altoLienzo: lienzo.height,
+        elementos: elementos
+      };
+    }
+
+    function restaurarHoja(numero) {
+      contenedor.querySelectorAll('.recuadro-testado, .cuadro-fundamento').forEach(elemento => elemento.remove());
+      const datosHoja = memoriaPorHoja[numero];
+      if (datosHoja) {
+        datosHoja.elementos.forEach(item => {
+          if (item.clase === 'testado') {
+            dibujarCajaTestado(
+              item.x, item.y, item.ancho, item.alto,
+              item.leyenda, item.origen, item.categoria, item.grupo, item.descripcionLegal
+            );
+          } else {
+            dibujarCajaFundamento(item.x, item.y, item.textoLimpio);
+          }
+        });
+      }
+      refrescarInventarioLateral();
+    }
+
+    function refrescarInventarioLateral() {
+      const lista = document.getElementById('listaInventario');
+      const cajas = Array.from(contenedor.querySelectorAll('.recuadro-testado'));
+      if (cajas.length === 0) {
+        lista.style.display = 'none';
+        lista.innerHTML = '';
+        return;
+      }
+
+      lista.style.display = 'block';
+      lista.innerHTML = '';
+      cajas.forEach((caja, indice) => {
+        const categoria = caja.dataset.categoria || 'SELECCIÓN MANUAL';
+        const leyenda = caja.querySelector('.texto-eliminado')?.innerText || ('ELIMINADO ' + (indice + 1));
+
+        const fila = document.createElement('div');
+        fila.className = 'fila-hallazgo';
+        fila.innerHTML = `<span><strong>${leyenda}</strong> <small style="color:#6b7280;">- ${categoria}</small></span>`;
+
+        const botonBorrar = document.createElement('button');
+        botonBorrar.type = 'button';
+        botonBorrar.className = 'boton-quitar-fila';
+        botonBorrar.textContent = 'Quitar';
+        botonBorrar.onclick = () => {
+          caja.remove();
+          refrescarInventarioLateral();
+          actualizarCuadroFundamentoSiExiste();
+        };
+
+        fila.appendChild(botonBorrar);
+        lista.appendChild(fila);
+      });
+    }
+
+    function activarMovimiento(caja) {
+      let inicioX = 0, inicioY = 0, moviendo = false;
+
+      caja.addEventListener('mousedown', (evento) => {
+        if (evento.target.isContentEditable || evento.target.classList.contains('quitar-elemento')) return;
+        if (evento.offsetX > caja.clientWidth - 15 && evento.offsetY > caja.clientHeight - 15) return;
+        moviendo = true;
+        inicioX = evento.clientX - caja.offsetLeft;
+        inicioY = evento.clientY - caja.offsetTop;
+      });
+
+      window.addEventListener('mousemove', (evento) => {
+        if (!moviendo) return;
+        caja.style.left = Math.max(0, Math.min(lienzo.width - caja.offsetWidth, evento.clientX - inicioX)) + 'px';
+        caja.style.top = Math.max(0, Math.min(lienzo.height - caja.offsetHeight, evento.clientY - inicioY)) + 'px';
+      });
+
+      window.addEventListener('mouseup', () => { moviendo = false; });
+    }
+
+    function dibujarCajaTestado(
+      x, y, ancho, alto,
+      leyendaGuardada = null,
+      origen = 'manual',
+      categoria = 'SELECCIÓN MANUAL',
+      grupo = 'identificativos',
+      descripcionLegal = 'selección manual'
+    ) {
+      if (leyendaGuardada === null) consecutivoEliminado++;
+      const texto = leyendaGuardada !== null ? leyendaGuardada : ('ELIMINADO ' + consecutivoEliminado);
+
+      const caja = document.createElement('div');
+      caja.className = 'recuadro-testado';
+      caja.dataset.origen = origen;
+      caja.dataset.categoria = categoria;
+      caja.dataset.grupo = grupo;
+      caja.dataset.descripcionLegal = descripcionLegal;
+      caja.style.left = x + 'px';
+      caja.style.top = y + 'px';
+      caja.style.width = ancho + 'px';
+      caja.style.height = alto + 'px';
+
+      const etiqueta = document.createElement('span');
+      etiqueta.className = 'texto-eliminado';
+      etiqueta.contentEditable = 'true';
+      etiqueta.innerText = texto;
+      etiqueta.addEventListener('input', () => {
+        refrescarInventarioLateral();
+        actualizarCuadroFundamentoSiExiste();
+      });
+
+      const botonQuitar = document.createElement('span');
+      botonQuitar.className = 'quitar-elemento';
+      botonQuitar.innerText = '×';
+      botonQuitar.title = 'Quitar recuadro';
+      botonQuitar.onclick = () => {
+        caja.remove();
+        refrescarInventarioLateral();
+        actualizarCuadroFundamentoSiExiste();
+      };
+
+      caja.appendChild(etiqueta);
+      caja.appendChild(botonQuitar);
+      contenedor.appendChild(caja);
+      activarMovimiento(caja);
+      refrescarInventarioLateral();
+      actualizarCuadroFundamentoSiExiste();
+    }
+
+    function crearRecuadroManual() {
+      dibujarCajaTestado(70, 70, 175, 28, null, 'manual', 'SELECCIÓN MANUAL', 'identificativos', 'selección manual');
+    }
+
+    // Saco el texto de la hoja con getTextContent() de PDF.js y cubro los datos que coincidan
+    async function escanearDatosSensibles() {
+      if (!paginaActiva) return;
+      const contenidoTexto = await paginaActiva.getTextContent();
+      let hallazgos = 0;
+
+      contenidoTexto.items.forEach(nodo => {
+        const cadena = nodo.str ? nodo.str.trim() : '';
+        if (!cadena) return;
+
+        const datoCoincidente = DATOS_A_BUSCAR.find(dato => {
+          dato.formato.lastIndex = 0;
+          return dato.formato.test(cadena);
+        });
+
+        if (datoCoincidente) {
+          const matriz = pdfjsLib.Util.transform(vistaActiva.transform, nodo.transform);
+          const altoTexto = Math.hypot(matriz[2], matriz[3]) || 12;
+          const anchoPx = (nodo.width * vistaActiva.scale) + 14;
+          const altoPx = altoTexto + 8;
+          const posX = Math.max(0, matriz[4] - 4);
+          const posY = Math.max(0, matriz[5] - altoTexto - 2);
+
+          dibujarCajaTestado(
+            posX, posY,
+            Math.max(100, anchoPx),
+            Math.max(22, altoPx),
+            null,
+            'detectado',
+            datoCoincidente.categoria,
+            datoCoincidente.grupo,
+            datoCoincidente.descripcionLegal
+          );
+          hallazgos++;
+        }
+      });
+
+      if (hallazgos === 0) {
+        alert('No se encontraron datos en el texto de esta hoja. Si es un documento escaneado como imagen, agrega los recuadros manualmente.');
+      }
+    }
+
+    // Le paso los píxeles del canvas a jsQR para encontrar las esquinas del código QR
+    function escanearCodigoQrHoja() {
+      const imagen = contexto.getImageData(0, 0, lienzo.width, lienzo.height);
+      const codigoQr = jsQR(imagen.data, imagen.width, imagen.height);
+      if (!codigoQr) {
+        return alert('No se encontró ningún código QR en esta hoja.');
+      }
+      const { topLeftCorner, bottomRightCorner } = codigoQr.location;
+      dibujarCajaTestado(
+        Math.max(0, topLeftCorner.x - 6),
+        Math.max(0, topLeftCorner.y - 6),
+        Math.max(95, (bottomRightCorner.x - topLeftCorner.x) + 12),
+        (bottomRightCorner.y - topLeftCorner.y) + 12,
+        null,
+        'detectado',
+        'CÓDIGO QR',
+        'electrónicos',
+        'código QR'
+      );
+    }
+
+    function limpiarPorOrigen(tipoOrigen) {
+      contenedor.querySelectorAll(`.recuadro-testado[data-origen="${tipoOrigen}"]`).forEach(elemento => elemento.remove());
+      refrescarInventarioLateral();
+      actualizarCuadroFundamentoSiExiste();
+    }
+
+    function limpiarTodosTestados() {
+      contenedor.querySelectorAll('.recuadro-testado').forEach(elemento => elemento.remove());
+      refrescarInventarioLateral();
+      actualizarCuadroFundamentoSiExiste();
+    }
+
+    // Armo el encabezado con los eliminados de la hoja y el párrafo del fundamento legal
+    function generarTextoFundamentoHoja(numeroHoja) {
+      const cajas = Array.from(contenedor.querySelectorAll('.recuadro-testado'));
+      if (cajas.length === 0) {
+        return `PÁGINA ${numeroHoja}: SIN ELEMENTOS TESTADOS EN ESTA HOJA.\nArtículo 8 fracción X, 95, 96, 98, 103, 115 fracción I, 116, 117, 123 y 124 de la Ley de Transparencia y Acceso a la Información Pública del Estado de Puebla; 5 fracción IX de la Ley de Protección de Datos Personales en Posesión de los Sujetos Obligados del Estado de Puebla; así como el numeral trigésimo octavo fracción I punto 6 y 10 de los Lineamientos Generales en Materia de Clasificación y Desclasificación de la Información, así como para la Elaboración de Versiones Públicas. Se clasifica la información como confidencial por tratarse de datos personales.`;
+      }
+
+      const listaItems = [];
+      const gruposSet = new Set();
+      const descripcionesSet = new Set();
+
+      cajas.forEach((caja, idx) => {
+        const leyenda = (caja.querySelector('.texto-eliminado')?.innerText || ('ELIMINADO ' + (idx + 1))).trim().toUpperCase();
+        const categoria = (caja.dataset.categoria || 'SELECCIÓN MANUAL').toUpperCase();
+        listaItems.push(`${leyenda} - ${categoria}`);
+
+        if (caja.dataset.grupo) gruposSet.add(caja.dataset.grupo);
+        if (caja.dataset.descripcionLegal) descripcionesSet.add(caja.dataset.descripcionLegal);
+      });
+
+      const gruposTexto = Array.from(gruposSet).join(', ');
+      const listaDescripciones = Array.from(descripcionesSet);
+      let detalleParentesis = '';
+      if (listaDescripciones.length === 1) {
+        detalleParentesis = listaDescripciones[0];
+      } else if (listaDescripciones.length > 1) {
+        const ultimo = listaDescripciones.pop();
+        detalleParentesis = listaDescripciones.join(', ') + ' y ' + ultimo;
+      }
+
+      const encabezadoEliminados = `PÁGINA ${numeroHoja}: ${listaItems.join(' | ')}`;
+      const parrafoLegal = `Artículo 8 fracción X, 95, 96, 98, 103, 115 fracción I, 116, 117, 123 y 124 de la Ley de Transparencia y Acceso a la Información Pública del Estado de Puebla; 5 fracción IX de la Ley de Protección de Datos Personales en Posesión de los Sujetos Obligados del Estado de Puebla; así como el numeral trigésimo octavo fracción I punto 6 y 10 de los Lineamientos Generales en Materia de Clasificación y Desclasificación de la Información, así como para la Elaboración de Versiones Públicas. Se clasifica la información como confidencial por tratarse de datos personales ${gruposTexto} (${detalleParentesis}).`;
+
+      return `${encabezadoEliminados}\n${parrafoLegal}`;
+    }
+
+    function actualizarCuadroFundamentoSiExiste() {
+      const cuadro = contenedor.querySelector('.cuadro-fundamento .contenido-fundamento');
+      if (cuadro) {
+        cuadro.innerText = generarTextoFundamentoHoja(numPaginaActual);
+      }
+    }
+
+    function dibujarCajaFundamento(x, y, textoPrevio = null) {
+      const caja = document.createElement('div');
+      caja.className = 'cuadro-fundamento';
+      caja.style.left = x + 'px';
+      caja.style.top = y + 'px';
+
+      const botonCerrar = document.createElement('span');
+      botonCerrar.className = 'quitar-elemento';
+      botonCerrar.innerText = '×';
+      botonCerrar.title = 'Quitar cuadro';
+      botonCerrar.onclick = () => caja.remove();
+
+      const contenido = document.createElement('div');
+      contenido.className = 'contenido-fundamento';
+      contenido.contentEditable = 'true';
+      contenido.innerText = textoPrevio || generarTextoFundamentoHoja(numPaginaActual);
+
+      caja.appendChild(botonCerrar);
+      caja.appendChild(contenido);
+      contenedor.appendChild(caja);
+      activarMovimiento(caja);
+    }
+
+    function insertarFundamento() {
+      const existente = contenedor.querySelector('.cuadro-fundamento .contenido-fundamento');
+      if (existente) {
+        existente.innerText = generarTextoFundamentoHoja(numPaginaActual);
+        return;
+      }
+      dibujarCajaFundamento(40, Math.max(20, lienzo.height - 175));
+    }
+
+    function quitarFundamentosHoja() {
+      contenedor.querySelectorAll('.cuadro-fundamento').forEach(elemento => elemento.remove());
+    }
+
+    function abrirVentanaResponsabilidad() {
+      respaldarHojaActual();
+      const casilla = document.getElementById('casillaAceptoResponsabilidad');
+      casilla.checked = false;
+      document.getElementById('botonConfirmarDescarga').disabled = true;
+      document.getElementById('ventanaResponsabilidad').style.display = 'flex';
+    }
+
+    function alternarBotonDescarga() {
+      const aceptado = document.getElementById('casillaAceptoResponsabilidad').checked;
+      document.getElementById('botonConfirmarDescarga').disabled = !aceptado;
+    }
+
+    function cerrarVentanaResponsabilidad() {
+      document.getElementById('ventanaResponsabilidad').style.display = 'none';
+    }
+
+    // Abro el PDF original con pdf-lib, pinto los recuadros y textos encima y genero la descarga
+    async function generarPdfFinal() {
+      cerrarVentanaResponsabilidad();
+      const documentoFinal = await PDFLib.PDFDocument.load(bytesPdfOriginal);
+      const paginas = documentoFinal.getPages();
+      const fuenteNormal = await documentoFinal.embedFont(PDFLib.StandardFonts.Helvetica);
+      const fuenteNegrita = await documentoFinal.embedFont(PDFLib.StandardFonts.HelveticaBold);
+
+      for (let i = 0; i < paginas.length; i++) {
+        const datosHoja = memoriaPorHoja[i + 1];
+        if (!datosHoja || datosHoja.elementos.length === 0) continue;
+
+        const paginaPdf = paginas[i];
+        const { width, height } = paginaPdf.getSize();
+
+        // Convierto las coordenadas de pantalla al tamaño real de la hoja del PDF
+        const factorX = width / datosHoja.anchoLienzo;
+        const factorY = height / datosHoja.altoLienzo;
+
+        datosHoja.elementos.forEach(item => {
+          const x = item.x * factorX;
+          const ancho = item.ancho * factorX;
+          const alto = item.alto * factorY;
+          const y = height - (item.y * factorY) - alto;
+
+          paginaPdf.drawRectangle({ x, y, width: ancho, height: alto, color: PDFLib.rgb(0, 0, 0) });
+
+          if (item.clase === 'testado' && item.leyenda) {
+            const tamLetra = Math.min(8, Math.max(5.5, alto * 0.45));
+            const anchoTexto = fuenteNegrita.widthOfTextAtSize(item.leyenda, tamLetra);
+            paginaPdf.drawText(item.leyenda, {
+              x: x + Math.max(3, (ancho - anchoTexto) / 2),
+              y: y + Math.max(2, (alto - tamLetra) / 2),
+              size: tamLetra,
+              font: fuenteNegrita,
+              color: PDFLib.rgb(1, 1, 1)
+            });
+          }
+
+          if (item.clase === 'fundamento' && item.textoLimpio) {
+            paginaPdf.drawText(item.textoLimpio, {
+              x: x + 6,
+              y: y + alto - 11,
+              size: 6,
+              font: fuenteNormal,
+              color: PDFLib.rgb(1, 1, 1),
+              maxWidth: ancho - 12,
+              lineHeight: 7.5
+            });
+          }
+        });
+      }
+
+      const bytesSalida = await documentoFinal.save();
+      const enlace = document.createElement('a');
+      enlace.href = URL.createObjectURL(new Blob([bytesSalida], { type: 'application/pdf' }));
+      enlace.download = 'version_publica.pdf';
+      enlace.click();
+      URL.revokeObjectURL(enlace.href);
+    }
+  </script>
+</body>
+</html>
